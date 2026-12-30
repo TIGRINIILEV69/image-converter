@@ -14,14 +14,13 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from PIL import Image
-from PyQt6.QtCore import QMimeData, QSettings, QTimer, QUrl
+from PyQt6.QtCore import QMimeData, QSettings, QUrl
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from converter.engine import Names, Options, Source, convert, discover, input_formats, output_formats, preview
 from converter.export import export
 from converter.jobs import Cancelled
-from converter.resize import ResizeDialog
 from converter.settings import Settings
 from converter.style import ASSETS
 from converter.window import Window
@@ -70,9 +69,9 @@ class CodecTests(TemporaryCase):
             with self.subTest(format=fmt):
                 exported = self.convert_file(source, Options(fmt))
                 again, = self.inputs(exported.path)
-                result = self.convert_file(again, Options("PNG", resize="Width", width=18, rename=fmt))
+                result = self.convert_file(again, Options("PNG", rename=fmt))
                 with Image.open(result.path) as output:
-                    self.assertEqual(output.size, (18, 9))
+                    self.assertEqual(output.size, (80, 40) if fmt == "PDF" else (40, 20))
 
     def test_portable_names_and_unicode(self):
         names = Names()
@@ -87,72 +86,24 @@ class CodecTests(TemporaryCase):
         with ZipFile(export([result], self.root / "snow.zip", "zip")) as archive:
             self.assertEqual(archive.namelist(), ["Žiema 雪.jpg"])
 
-    def test_oversized_svg_resize_leaves_no_partial_file(self):
+    def test_oversized_svg_leaves_no_partial_file(self):
         path = self.src / "drawing.svg"
-        path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"/>')
+        path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="50000" height="50000"/>')
         source, = self.inputs(path)
         with self.assertRaisesRegex(ValueError, "dimensions"):
-            self.convert_file(source, Options("PNG", resize="Exact size", width=50000, height=50000))
+            self.convert_file(source, Options("PNG"))
         self.assertFalse((self.root / "drawing.png").exists())
 
-    def test_webp_to_jpg_resize_and_transparency(self):
+    def test_webp_to_jpg_dimensions_and_transparency(self):
         source, = self.inputs(self.web)
-        result = self.convert_file(source, Options(resize="Width", width=16, background="#00ff00"))
+        result = self.convert_file(source, Options(background="#00ff00"))
         with Image.open(result.path) as output:
             self.assertEqual(output.format, "JPEG")
-            self.assertEqual(output.size, (16, 8))
+            self.assertEqual(output.size, (40, 20))
             self.assertGreater(output.getpixel((4, 4))[1], 247)
         png = self.convert_file(source, Options("PNG"))
         with Image.open(png.path) as output:
             self.assertEqual(output.getpixel((0, 0))[3], 0)
-
-    def test_exact_resize_pixels(self):
-        path = self.src / "bands.png"
-        bands = Image.new("RGB", (120, 60), "red")
-        bands.paste("blue", (30, 0, 90, 60))
-        bands.save(path)
-        source, = self.inputs(path)
-        for mode in ("Pad", "Crop", "Exact size"):
-            with self.subTest(mode=mode):
-                result = self.convert_file(source, Options("PNG", resize=mode, width=60, height=60, rename=mode))
-                with Image.open(result.path) as output:
-                    self.assertEqual(output.size, (60, 60))
-                    pixels = output.convert("RGBA")
-                    self.assertEqual(pixels.getpixel((30, 30)), (0, 0, 255, 255))
-                    if mode == "Pad":
-                        self.assertEqual(pixels.getpixel((30, 4))[3], 0)
-                    elif mode == "Crop":
-                        self.assertEqual(pixels.getpixel((5, 30)), (0, 0, 255, 255))
-                    else:
-                        self.assertEqual(pixels.getpixel((5, 30)), (255, 0, 0, 255))
-        result = self.convert_file(source, Options("BMP", resize="Pad", width=60, height=60, background="#00ff00"))
-        with Image.open(result.path) as output:
-            self.assertEqual(output.getpixel((0, 0)), (0, 255, 0))
-
-    def test_vector_and_pdf_exact_resize(self):
-        svg = self.src / "vector.svg"
-        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">'
-                       '<rect width="100" height="50" fill="red"/>'
-                       '<rect x="25" width="50" height="50" fill="blue"/></svg>')
-        paths = [svg]
-        if "pdf" in input_formats():
-            pdf = self.src / "document.pdf"
-            image = Image.new("RGB", (100, 50), "red")
-            image.paste("blue", (25, 0, 75, 50))
-            image.save(pdf)
-            paths.append(pdf)
-        for path in paths:
-            source, = self.inputs(path)
-            for mode in ("Crop", "Pad"):
-                with self.subTest(file=path.name, mode=mode):
-                    opts = Options("PNG", resize=mode, width=80, height=80, rename=path.stem + mode)
-                    result = self.convert_file(source, opts)
-                    with Image.open(result.path) as output:
-                        self.assertEqual(output.size, (80, 80))
-                        if mode == "Crop":
-                            self.assertGreater(output.getpixel((8, 40))[2], 220)
-                        else:
-                            self.assertEqual(output.getpixel((40, 4))[3], 0)
 
     def test_auto_orient_and_remove_exif(self):
         path = self.src / "rotated.jpg"
@@ -237,7 +188,7 @@ class SetupTests(TemporaryCase):
         settings = Settings(store)
         self.assertEqual(settings.options(), Options("PNG"))
         self.assertEqual(settings.presets, {})
-        settings.apply(Options("Unavailable", resize="old mode"))
+        settings.apply(Options("Unavailable"))
         self.assertEqual(settings.options(), Options())
         settings.deleteLater()
 
@@ -287,112 +238,27 @@ class DesktopTests(TemporaryCase):
         self.window.deleteLater()
         APP.processEvents()
 
-    def editor(self, selected=0):
-        win = self.window
-        dialog = ResizeDialog(win.settings.options(), win.model, selected, win)
-        dialog.show()
-        self.addCleanup(dialog.close)
-        self.wait_preview(dialog)
-        return dialog
-
-    def wait_preview(self, dialog):
-        self.assertTrue(self.window.model.pool.waitForDone(5000))
-        APP.processEvents()
-        if self.window.model.items:
-            self.assertFalse(dialog.canvas.image.isNull())
-
-    def test_linked_dimensions_per_image_and_orientation(self):
-        portrait = self.src / "photo.jpg"
-        tags = Image.Exif()
-        tags[274] = 6
-        Image.new("RGB", (60, 20), "red").save(portrait, exif=tags)
-        win = self.window
-        win.add_paths([self.web, portrait])
-        self.wait()
-        d = self.editor()
-        d.w.setValue(12)
-        self.assertEqual(d.h.value(), 6)
-        rule = d.options()
-        d.select.setCurrentIndex(1)
-        self.wait_preview(d)
-        self.assertEqual(d.original.text(), "20 × 60 px")
-        self.assertEqual(d.h.value(), 36)
-        self.assertEqual(d.options(), rule)
-        d.h.setValue(30)
-        self.assertEqual(d.w.value(), 10)
-        self.assertEqual(d.result.text(), "10 × 30 px")
-        d.h.setValue(90)
-        self.assertEqual(d.result.text(), "20 × 60 px")
-        d.no_enlarge.click()
-        self.assertIn("blurry", d.warning.text())
-        self.assertEqual(d.result.text(), "30 × 90 px")
-        win.settings.set_resize(d.options())
-        d.close()
-        win.convert.click()
-        self.wait()
-        self.assertEqual([(i.result.width, i.result.height) for i in win.model.items], [(180, 90), (30, 90)])
-
-    def test_resize_presets_modes_and_reset(self):
-        win = self.window
-        win.settings.apply(Options("PNG", quality=76, rename="my photos"))
-        win.add_paths([self.web])
-        self.wait()
-        d = self.editor()
-        for button, expected in zip(d.presets, [(3840, 2160), (1920, 1080), (1280, 720),
-                                                (800, 450), (3840, 2160), (1920, 1080)]):
-            button.click()
-            self.assertEqual(d.options().dimensions(7680, 4320), expected)
-        d.slider.setValue(500)
-        self.assertEqual(d.result.text(), "200 × 100 px")
-        d.percent.setValue(1)
-        self.assertEqual(d.slider.value(), 1)
-        self.assertEqual(d.result.text(), "1 × 1 px")
-        d.mode.setCurrentIndex(0)
-        d.link.click()
-        self.assertEqual(d.options().resize, "Exact size")
-        d.w.setValue(18)
-        d.h.setValue(18)
-        for key in ("Crop", "Pad", "Exact size"):
-            d.buttons[key].click()
-            self.assertEqual(d.options().resize, key)
-            self.assertEqual(d.result.text(), "18 × 18 px")
-        d.w.setValue(50000)
-        d.h.setValue(50000)
-        self.assertFalse(d.apply.isEnabled())
-        d.reset.click()
-        self.assertTrue(d.apply.isEnabled())
-        self.assertEqual(d.options(), win.settings.options())
-
-    def test_apply_and_cancel_resize_before_import(self):
-        win = self.window
-
-        def apply_half():
-            dialog = APP.activeModalWidget()
-            dialog.presets[4].click()
-            dialog.apply.click()
-
-        QTimer.singleShot(0, apply_half)
-        win.settings.resize_button.click()
-        self.assertEqual(win.settings.options().resize, "Percentage")
-        restored = Settings(self.store)
-        self.assertEqual(restored.options(), win.settings.options())
-        restored.deleteLater()
-
-        def cancel():
-            dialog = APP.activeModalWidget()
-            dialog.presets[1].click()
-            dialog.reject()
-
-        QTimer.singleShot(0, cancel)
-        win.settings.resize_button.click()
-        self.assertEqual(win.settings.options().percent, 50)
-        self.assertEqual(win.settings.options().resize, "Percentage")
-
-    def test_legacy_width_rule_keeps_upscaling(self):
-        self.store.setValue("options", json.dumps({"resize": "Width", "width": 200}))
-        restored = Settings(self.store)
-        self.assertEqual(restored.options().dimensions(100, 50), (200, 100))
-        restored.deleteLater()
+    def test_old_settings_and_presets_keep_original_dimensions(self):
+        self.store.setValue("options", json.dumps({"format": "PNG", "resize": "Percentage", "percent": 50}))
+        self.store.setValue("presets", json.dumps({
+            "Photos": {"format": "JPG", "quality": 82, "resize": "Crop", "width": 10, "height": 10}
+        }))
+        settings = Settings(self.store)
+        self.addCleanup(settings.deleteLater)
+        self.assertEqual(settings.options(), Options("PNG"))
+        settings.populate()
+        actions = {action.text(): action for action in settings.menu.actions()}
+        large = self.src / "large.png"
+        Image.new("RGB", (2048, 320), "red").save(large)
+        source, = self.inputs(large)
+        for name, quality in (("Photos", 82), ("JPG for sharing", 85)):
+            with self.subTest(preset=name):
+                actions[name].trigger()
+                self.assertEqual(settings.options(), Options("JPG", quality))
+                result = self.convert_file(source, settings.options())
+                with Image.open(result.path) as output:
+                    self.assertEqual(output.size, (2048, 320))
+                result.path.unlink()
 
     def test_download_all_and_folder_with_one_failure(self):
         other = self.src / "Test.png"
@@ -450,12 +316,12 @@ class DesktopTests(TemporaryCase):
         self.assertEqual(win.model.items[0].result, first)
         self.assertEqual(win.model.items[1].result.relative.name, "Test (2).jpg")
         win.toggle.click()
-        win.settings.apply(Options("PNG", resize="Percentage", percent=50))
+        win.settings.apply(Options("PNG"))
         win.again.click()
         self.wait()
         self.assertFalse(first.path.exists())
         self.assertTrue(all(entry.result.path.suffix == ".png" for entry in win.model.items))
-        self.assertEqual(win.model.items[0].result.width, 20)
+        self.assertEqual([(i.result.width, i.result.height) for i in win.model.items], [(40, 20), (16, 16)])
 
     def test_close_when_job_finishes_during_confirmation(self):
         win = self.window

@@ -1,7 +1,7 @@
 """Output settings and reusable conversion presets."""
 import json
 import re
-from dataclasses import asdict, replace
+from dataclasses import asdict
 
 from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
 )
 
 from .engine import ANIMATED, OPAQUE, QUALITY, Options, output_formats
-from .resize import EXACT, summary
 from .style import C, Button, Choice, icon, label, row, rule, stack
 
 
@@ -27,14 +26,11 @@ def _restore(values):
     """Ignore old fields and values that cannot safely be passed to Qt."""
     defaults = asdict(Options())
     if isinstance(values, dict):
-        # Before the checkbox existed, Width and Height always permitted enlargement.
-        if values.get("resize") in ("Width", "Height") and "no_enlarge" not in values:
-            defaults["no_enlarge"] = False
         for key, default in defaults.items():
             value = values.get(key)
             if type(value) is not type(default):
                 continue
-            if type(value) is int and not 1 <= value <= 50000:
+            if key == "quality" and not 1 <= value <= 100:
                 continue
             if key == "background" and not re.fullmatch(r"#[a-fA-F0-9]{6}", value):
                 continue
@@ -43,15 +39,15 @@ def _restore(values):
 
 
 class Section(Button):
-    def __init__(self, title, glyph, collapsible=True):
+    def __init__(self, title, glyph):
         super().__init__(" " + title, glyph, "section", height=53)
-        self.setCheckable(collapsible)
+        self.setCheckable(True)
 
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self)
         arrow = "up" if self.isChecked() else "down"
-        icon(arrow if self.isCheckable() else "right", C["sub"]).paint(
+        icon(arrow, C["sub"]).paint(
             painter, self.width() - 21, (self.height() - 18)//2, 18, 18)
 
 
@@ -114,10 +110,6 @@ class Settings(QWidget):
         self.hint.setContentsMargins(0, 9, 0, 0)
         fields.addWidget(self.hint)
         fields.addSpacing(22)
-        fields.addWidget(rule())
-        self.resize_button = Section("Resize", "resize", collapsible=False)
-        self.resize_button.setToolTip("Change dimensions and preview the result")
-        fields.addWidget(self.resize_button)
         fields.addWidget(rule())
         self.advanced_button = Section("Advanced options", "advanced")
         fields.addWidget(self.advanced_button)
@@ -208,19 +200,11 @@ class Settings(QWidget):
             self.set_background(color.name())
 
     def options(self):
-        return replace(self.resize_options, format=self.fmt.currentText(), quality=self.slider.value(),
+        return Options(format=self.fmt.currentText(), quality=self.slider.value(),
                        background=self.background, strip=self.strip.isChecked(), folders=self.folders.isChecked(),
                        rename=self.rename.text(), animate=self.animate.isChecked())
 
-    def set_resize(self, opts):
-        if opts.resize not in {"Original", "Width", "Height", "Fit within", "Percentage", *EXACT}:
-            opts = Options()
-        self.resize_options = opts
-        self.resize_button.setText(" Resize  ·  " + summary(opts))
-        self.changed.emit()
-
     def apply(self, opts):
-        self.set_resize(opts)
         self.fmt.setCurrentText(opts.format if self.fmt.findText(opts.format) >= 0 else "JPG")
         self.slider.setValue(opts.quality)
         self.set_background(opts.background)
@@ -235,7 +219,7 @@ class Settings(QWidget):
         self.menu.addAction("Save current settings…", self.save_preset)
         self.menu.addSeparator()
         for title, opts in [("Smaller WebP", Options("WebP", 80)),
-                            ("JPG for sharing", Options("JPG", 85, "Fit within", 1920, 1920)),
+                            ("JPG for sharing", Options("JPG", 85)),
                             ("Transparent PNG", Options("PNG"))]:
             self.menu.addAction(title, lambda checked=False, o=opts: self.apply(o))
         if self.presets:
