@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from PIL import Image
 from PyQt6.QtCore import QMimeData, QSettings, QUrl
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from converter.engine import Names, Options, Source, convert, discover, input_formats, output_formats, preview
 from converter.export import export
@@ -109,15 +109,18 @@ class CodecTests(TemporaryCase):
         path = self.src / "rotated.jpg"
         tags = Image.Exif()
         tags[274], tags[315] = 6, "Example"
+        tags[34853] = {1: "N", 2: (1.0, 2.0, 3.0)}  # Synthetic GPS latitude
         Image.new("RGB", (37, 18), "purple").save(path, exif=tags)
         source, = self.inputs(path)
         result = self.convert_file(source, Options("PNG"))
         with Image.open(result.path) as output:
             self.assertEqual(output.size, (18, 37))
             self.assertNotIn(315, output.getexif())
+            self.assertNotIn(34853, output.getexif())
         result = self.convert_file(source, Options("JPG", strip=False))
         with Image.open(result.path) as output:
             self.assertEqual(output.getexif().get(315), "Example")
+            self.assertEqual(output.getexif().get_ifd(34853)[1], "N")
             self.assertNotIn(274, output.getexif())
 
     def test_multiple_pages(self):
@@ -182,12 +185,10 @@ class SetupTests(TemporaryCase):
 
     def test_preferences_recover_from_invalid_or_obsolete_data(self):
         store = QSettings(str(self.root / "bad.ini"), QSettings.Format.IniFormat)
-        store.setValue("presets", "{broken")
         store.setValue("options", json.dumps({"quality": 10**30, "background": "invalid",
                                               "width": None, "old_field": 2, "format": "PNG"}))
         settings = Settings(store)
         self.assertEqual(settings.options(), Options("PNG"))
-        self.assertEqual(settings.presets, {})
         settings.apply(Options("Unavailable"))
         self.assertEqual(settings.options(), Options())
         settings.deleteLater()
@@ -238,27 +239,39 @@ class DesktopTests(TemporaryCase):
         self.window.deleteLater()
         APP.processEvents()
 
-    def test_old_settings_and_presets_keep_original_dimensions(self):
+    def test_last_conversion_settings_without_presets(self):
+        win = self.window
+        self.assertFalse(any("Presets" in b.text() for b in win.findChildren(QPushButton)))
+        self.store.setValue("presets", json.dumps({"Photos": {"format": "JPG", "quality": 82}}))
+        opts = Options("PNG", quality=76, rename="Photo")
+        win.settings.apply(opts)
+        win.add_paths([self.web])
+        self.wait()
+        win.convert.click()
+        self.wait()
+        restored = Settings(self.store)
+        self.addCleanup(restored.deleteLater)
+        self.assertEqual(restored.options(), opts)
+
+    def test_old_settings_keep_original_dimensions(self):
         self.store.setValue("options", json.dumps({"format": "PNG", "resize": "Percentage", "percent": 50}))
-        self.store.setValue("presets", json.dumps({
-            "Photos": {"format": "JPG", "quality": 82, "resize": "Crop", "width": 10, "height": 10}
-        }))
         settings = Settings(self.store)
         self.addCleanup(settings.deleteLater)
         self.assertEqual(settings.options(), Options("PNG"))
-        settings.populate()
-        actions = {action.text(): action for action in settings.menu.actions()}
         large = self.src / "large.png"
         Image.new("RGB", (2048, 320), "red").save(large)
         source, = self.inputs(large)
-        for name, quality in (("Photos", 82), ("JPG for sharing", 85)):
-            with self.subTest(preset=name):
-                actions[name].trigger()
-                self.assertEqual(settings.options(), Options("JPG", quality))
-                result = self.convert_file(source, settings.options())
-                with Image.open(result.path) as output:
-                    self.assertEqual(output.size, (2048, 320))
-                result.path.unlink()
+        result = self.convert_file(source, settings.options())
+        with Image.open(result.path) as output:
+            self.assertEqual(output.size, (2048, 320))
+
+    def test_background_visibility_depends_on_output_format(self):
+        settings = self.window.settings
+        settings.advanced_button.click()
+        for fmt in output_formats():
+            with self.subTest(format=fmt):
+                settings.fmt.setCurrentText(fmt)
+                self.assertEqual(settings.color.isVisible(), fmt in {"JPG", "BMP", "PDF", "PPM"})
 
     def test_download_all_and_folder_with_one_failure(self):
         other = self.src / "Test.png"

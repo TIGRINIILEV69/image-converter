@@ -33,6 +33,8 @@ To reopen the app, run just the last line. To update, get the latest source and 
 3. Click **Convert all**. Select a row to compare the result with the original.
 4. Choose **Save to folder**, **Download all (.zip)**, or the save icon on a row.
 
+The app remembers the settings used for your last conversion. **Background** appears for JPG, BMP, PDF and PPM to fill transparent areas. **Remove metadata** leaves details such as the camera model and GPS location out of the converted copy.
+
 **Save before closing.** Results are temporary until exported. Existing files are kept and duplicate names are numbered.
 
 Press **F1** for shortcuts and the formats available on your machine, including JPG, PNG, WebP, HEIC, AVIF and JPEG XL with the standard install. PDF and TIFF pages are queued separately. GIF, PNG and WebP can retain animation. Output uses 8-bit channels and flattens layers. Camera RAW support depends on installed Qt plugins.

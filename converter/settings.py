@@ -1,4 +1,4 @@
-"""Output settings and reusable conversion presets."""
+"""Output settings for image conversion."""
 import json
 import re
 from dataclasses import asdict
@@ -6,24 +6,19 @@ from dataclasses import asdict
 from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QColorDialog, QInputDialog, QLineEdit, QMenu,
-    QScrollArea, QSlider, QWidget,
+    QCheckBox, QColorDialog, QLineEdit, QScrollArea, QSlider, QWidget,
 )
 
 from .engine import ANIMATED, OPAQUE, QUALITY, Options, output_formats
 from .style import C, Button, Choice, icon, label, row, rule, stack
 
 
-def _mapping(store, key):
+def _restore(store):
+    """Read the last conversion settings and ignore obsolete or invalid fields."""
     try:
-        value = json.loads(store.value(key, "{}"))
+        values = json.loads(store.value("options", "{}"))
     except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def _restore(values):
-    """Ignore old fields and values that cannot safely be passed to Qt."""
+        return Options()
     defaults = asdict(Options())
     if isinstance(values, dict):
         for key, default in defaults.items():
@@ -58,7 +53,6 @@ class Settings(QWidget):
         super().__init__()
         self.setObjectName("panel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.store = store
         self.setFixedWidth(334)
         outer = stack(self, margin=22)
         title = row(gap=10)
@@ -119,6 +113,7 @@ class Settings(QWidget):
         self.color.setToolTip("Fill transparent pixels with this color")
         advanced.addWidget(self.color)
         self.strip = QCheckBox("Remove metadata")
+        self.strip.setToolTip("Leave out saved photo details such as the date, camera model and GPS location.")
         self.folders = QCheckBox("Keep folder structure")
         self.animate = QCheckBox("Keep animation")
         for box in (self.strip, self.folders, self.animate):
@@ -149,12 +144,7 @@ class Settings(QWidget):
             control.toggled.connect(self.changed)
         self.rename.textChanged.connect(self.update_fields)
         self.background = "#ffffff"
-        self.presets = {name: asdict(_restore(values))
-                        for name, values in _mapping(store, "presets").items()
-                        if name.strip() and isinstance(values, dict)}
-        self.menu = QMenu(self)
-        self.menu.aboutToShow.connect(self.populate)
-        self.apply(_restore(_mapping(store, "options")))
+        self.apply(_restore(store))
         self.refresh()
 
     def refresh(self):
@@ -213,29 +203,3 @@ class Settings(QWidget):
         self.animate.setChecked(opts.animate)
         self.rename.setText(opts.rename)
         self.update_fields()
-
-    def populate(self):
-        self.menu.clear()
-        self.menu.addAction("Save current settings…", self.save_preset)
-        self.menu.addSeparator()
-        for title, opts in [("Smaller WebP", Options("WebP", 80)),
-                            ("JPG for sharing", Options("JPG", 85)),
-                            ("Transparent PNG", Options("PNG"))]:
-            self.menu.addAction(title, lambda checked=False, o=opts: self.apply(o))
-        if self.presets:
-            self.menu.addSeparator()
-            for title, values in self.presets.items():
-                self.menu.addAction(title, lambda checked=False, v=values: self.apply(Options(**v)))
-            remove = self.menu.addMenu("Delete preset")
-            for title in self.presets:
-                remove.addAction(title, lambda checked=False, t=title: self.delete_preset(t))
-
-    def save_preset(self):
-        title, ok = QInputDialog.getText(self, "Save preset", "Preset name")
-        if ok and title.strip():
-            self.presets[title.strip()] = asdict(self.options())
-            self.store.setValue("presets", json.dumps(self.presets))
-
-    def delete_preset(self, title):
-        self.presets.pop(title)
-        self.store.setValue("presets", json.dumps(self.presets))

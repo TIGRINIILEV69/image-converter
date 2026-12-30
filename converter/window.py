@@ -97,14 +97,6 @@ class Window(QMainWindow):
         header.addSpacing(1)
         header.addWidget(label(APP_NAME, "brand"))
         header.addStretch()
-        self.presets = Button(" Presets  ▾", "preset", height=36)
-        self.presets.setMenu(self.settings.menu)
-        header.addWidget(self.presets)
-        header.addSpacing(5)
-        divider = QFrame()
-        divider.setFixedSize(1, 21)
-        divider.setObjectName("rule")
-        header.addWidget(divider)
         self.toggle = Button("", "sun", "ghost", "Switch theme", self.toggle_theme)
         header.addWidget(self.toggle)
         header.addWidget(Button("", "help", "ghost", "Formats and shortcuts (F1)", self.help))
@@ -177,7 +169,7 @@ class Window(QMainWindow):
         ready = bool(model.converted)
         self.pages.setCurrentIndex(int(bool(count) or busy))
         self.count.setText(f"{count:,}")
-        for widget in (self.add, self.folder, self.empty, self.presets, self.settings.scroll, self.settings.reset):
+        for widget in (self.add, self.folder, self.empty, self.settings.scroll, self.settings.reset):
             widget.setEnabled(not busy)
         self.convert.setVisible(not ready and not busy)
         self.convert.setEnabled(bool(count))

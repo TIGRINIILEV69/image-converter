@@ -29,7 +29,6 @@ ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
     "moon": '<path d="M20.9 13A9 9 0 0 1 11 3a9 9 0 1 0 9.9 10Z"/>',
     "help": '<circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.2 2.4Q12 12 12 13.5m0 3v.2"/>',
-    "preset": '<path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/>',
     "settings": '<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
     "advanced": '<path d="m9 3-.8 2.1-2 .9-2.1-.6L2 9l1.8 1.6v2.8L2 15l2.1 3.6 2.1-.6 2 .9L9 21h6l.8-2.1 2-.9 2.1.6L22 15l-1.8-1.6v-2.8L22 9l-2.1-3.6-2.1.6-2-.9L15 3Z"/><circle cx="12" cy="12" r="3"/>',
     "convert": '<path d="M3 8h17l-4-4M21 16H4l4 4"/>',
@@ -143,7 +142,7 @@ def theme(dark):
     app.setPalette(palette)
     app.setStyleSheet("""
         QWidget {color: %(text)s; font-size: 15px; background: transparent;}
-        QMainWindow, QDialog, QMessageBox, QInputDialog, QColorDialog {background:%(bg)s;}
+        QMainWindow, QDialog, QMessageBox, QColorDialog {background:%(bg)s;}
         #bar, #panel {background:%(card)s;}
         #bar {border-bottom:1px solid %(line)s;}
         #panel {border:1px solid %(line)s; border-radius:17px;}
