@@ -1,16 +1,17 @@
 """Output settings and reusable conversion presets."""
 import json
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractSpinBox, QCheckBox, QColorDialog, QInputDialog, QLineEdit, QMenu,
-    QScrollArea, QSlider, QSpinBox, QWidget,
+    QCheckBox, QColorDialog, QInputDialog, QLineEdit, QMenu,
+    QScrollArea, QSlider, QWidget,
 )
 
 from .engine import ANIMATED, OPAQUE, QUALITY, Options, output_formats
+from .resize import EXACT, summary
 from .style import C, Button, Choice, icon, label, row, rule, stack
 
 
@@ -26,6 +27,9 @@ def _restore(values):
     """Ignore old fields and values that cannot safely be passed to Qt."""
     defaults = asdict(Options())
     if isinstance(values, dict):
+        # Before the checkbox existed, Width and Height always permitted enlargement.
+        if values.get("resize") in ("Width", "Height") and "no_enlarge" not in values:
+            defaults["no_enlarge"] = False
         for key, default in defaults.items():
             value = values.get(key)
             if type(value) is not type(default):
@@ -39,24 +43,16 @@ def _restore(values):
 
 
 class Section(Button):
-    def __init__(self, title, glyph):
+    def __init__(self, title, glyph, collapsible=True):
         super().__init__(" " + title, glyph, "section", height=53)
-        self.setCheckable(True)
+        self.setCheckable(collapsible)
 
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self)
-        icon("up" if self.isChecked() else "down", C["sub"]).paint(
+        arrow = "up" if self.isChecked() else "down"
+        icon(arrow if self.isCheckable() else "right", C["sub"]).paint(
             painter, self.width() - 21, (self.height() - 18)//2, 18, 18)
-
-
-def number(high=50000, unit=" px"):
-    spin = QSpinBox()
-    spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    spin.setRange(1, high)
-    spin.setSuffix(unit)
-    spin.setFixedHeight(38)
-    return spin
 
 
 class Settings(QWidget):
@@ -119,26 +115,9 @@ class Settings(QWidget):
         fields.addWidget(self.hint)
         fields.addSpacing(22)
         fields.addWidget(rule())
-        self.resize_button = Section("Resize", "resize")
+        self.resize_button = Section("Resize", "resize", collapsible=False)
+        self.resize_button.setToolTip("Change dimensions and preview the result")
         fields.addWidget(self.resize_button)
-        self.resize_box = QWidget()
-        resize = stack(self.resize_box, 9)
-        self.mode = Choice(["Original", "Fit within", "Width", "Height", "Percentage", "Exact size"])
-        self.mode.setAccessibleName("Resize method")
-        resize.addWidget(self.mode)
-        sizes = row(gap=6)
-        self.w, self.h, self.percent = number(), number(), number(500, " %")
-        self.cross = label("×", "muted")
-        self.cross.setFixedWidth(12)
-        self.cross.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        for control, name in [(self.w, "Width"), (self.cross, ""), (self.h, "Height"), (self.percent, "Scale")]:
-            control.setAccessibleName(name)
-            sizes.addWidget(control)
-        resize.addLayout(sizes)
-        self.resize_note = label("", "small", True)
-        resize.addWidget(self.resize_note)
-        resize.addSpacing(7)
-        fields.addWidget(self.resize_box)
         fields.addWidget(rule())
         self.advanced_button = Section("Advanced options", "advanced")
         fields.addWidget(self.advanced_button)
@@ -169,17 +148,11 @@ class Settings(QWidget):
         outer.addSpacing(14)
         outer.addLayout(self.actions)
 
-        self.resize_button.toggled.connect(self.resize_box.setVisible)
         self.advanced_button.toggled.connect(self.advanced_box.setVisible)
-        for button, widget in [(self.resize_button, self.resize_box), (self.advanced_button, self.advanced_box)]:
-            button.toggled.connect(lambda opened, box=widget: self.reveal(box) if opened else None)
+        self.advanced_button.toggled.connect(lambda opened: self.reveal(self.advanced_box) if opened else None)
         self.advanced_box.hide()
-        self.resize_box.hide()
-        for control in (self.w, self.h, self.percent, self.slider):
-            control.valueChanged.connect(self.update_fields)
-        for control in (self.fmt, self.mode):
-            control.currentTextChanged.connect(self.update_fields)
-        self.mode.currentTextChanged.connect(lambda: self.reveal(self.resize_box))
+        self.slider.valueChanged.connect(self.update_fields)
+        self.fmt.currentTextChanged.connect(self.update_fields)
         for control in (self.strip, self.folders, self.animate):
             control.toggled.connect(self.changed)
         self.rename.textChanged.connect(self.update_fields)
@@ -216,18 +189,6 @@ class Settings(QWidget):
         self.color.setVisible(fmt in OPAQUE)
         self.strip.setVisible(fmt in {"JPG", "WebP", "AVIF", "PNG", "TIFF"})
         self.animate.setVisible(fmt in ANIMATED)
-        mode = self.mode.currentText()
-        both = mode in {"Fit within", "Exact size"}
-        self.w.setVisible(both or mode == "Width")
-        self.h.setVisible(both or mode == "Height")
-        self.cross.setVisible(both)
-        self.percent.setVisible(mode == "Percentage")
-        self.resize_button.setText(" Resize" if mode == "Original" else " Resize  ·  " + mode)
-        self.resize_note.setText({
-            "Original": "Keep the original dimensions.",
-            "Fit within": "Fit inside these bounds without enlarging.",
-            "Exact size": "Stretches the image to these dimensions.",
-        }.get(mode, "Preserves the aspect ratio."))
         base = self.rename.text().strip()
         self.rename_example.setText(f"{base}-0001.{fmt.lower()}" if base else "")
         self.rename_example.setVisible(bool(base))
@@ -247,19 +208,21 @@ class Settings(QWidget):
             self.set_background(color.name())
 
     def options(self):
-        return Options(self.fmt.currentText(), self.slider.value(), self.mode.currentText(),
-                       self.w.value(), self.h.value(), self.percent.value(), self.background,
-                       self.strip.isChecked(), self.folders.isChecked(), self.rename.text(),
-                       self.animate.isChecked())
+        return replace(self.resize_options, format=self.fmt.currentText(), quality=self.slider.value(),
+                       background=self.background, strip=self.strip.isChecked(), folders=self.folders.isChecked(),
+                       rename=self.rename.text(), animate=self.animate.isChecked())
+
+    def set_resize(self, opts):
+        if opts.resize not in {"Original", "Width", "Height", "Fit within", "Percentage", *EXACT}:
+            opts = Options()
+        self.resize_options = opts
+        self.resize_button.setText(" Resize  ·  " + summary(opts))
+        self.changed.emit()
 
     def apply(self, opts):
+        self.set_resize(opts)
         self.fmt.setCurrentText(opts.format if self.fmt.findText(opts.format) >= 0 else "JPG")
         self.slider.setValue(opts.quality)
-        self.mode.setCurrentText(opts.resize if self.mode.findText(opts.resize) >= 0 else "Original")
-        self.resize_button.setChecked(self.mode.currentText() != "Original")
-        self.w.setValue(opts.width)
-        self.h.setValue(opts.height)
-        self.percent.setValue(opts.percent)
         self.set_background(opts.background)
         self.strip.setChecked(opts.strip)
         self.folders.setChecked(opts.folders)

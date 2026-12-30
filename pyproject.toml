@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "image-converter-desktop"
-version = "1.0.0"
+version = "1.1.0"
 description = "Offline desktop image converter with batch editing and ZIP export"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -94,17 +94,31 @@ class Options:
     folders: bool = True
     rename: str = ""
     animate: bool = True
+    no_enlarge: bool = True
 
     def dimensions(self, w: int, h: int) -> tuple[int, int]:
-        if self.resize == "Exact size":
+        if self.resize in {"Exact size", "Pad", "Crop"}:
             return self.width, self.height
         scale = {
-            "Fit within": min(self.width / w, self.height / h, 1),
+            "Fit within": min(self.width / w, self.height / h),
             "Width": self.width / w,
             "Height": self.height / h,
             "Percentage": self.percent / 100,
         }.get(self.resize, 1)
+        if self.no_enlarge and self.resize in {"Width", "Height", "Fit within"}:
+            scale = min(1, scale)
         return max(1, round(w * scale)), max(1, round(h * scale))
+
+    def render_dimensions(self, w: int, h: int) -> tuple[int, int]:
+        """Keep vector input proportional until padding or cropping is applied."""
+        size = self.dimensions(w, h)
+        _check_size(*size)
+        if self.resize in {"Pad", "Crop"}:
+            ratio = min if self.resize == "Pad" else max
+            scale = ratio(self.width / w, self.height / h)
+            size = max(1, round(w * scale)), max(1, round(h * scale))
+            _check_size(*size)
+        return size
 
 
 @dataclass(frozen=True)
@@ -230,8 +244,7 @@ def _pdf_read(path: Path, page: int, bound: int = 0, options: Options | None = N
             scale = min(2, bound / max(w, h))
             size = None
         else:
-            size = options.dimensions(math.ceil(w * 2), math.ceil(h * 2))
-            _check_size(*size)
+            size = options.render_dimensions(math.ceil(w * 2), math.ceil(h * 2))
             scale = min(size[0] / w, size[1] / h)
         _check_size(math.ceil(w * scale), math.ceil(h * scale))
         with closing(sheet.render(scale=scale)) as bitmap:
@@ -255,14 +268,40 @@ def _qt_read(path: Path, page: int, bound: int = 0, options: Options | None = No
             if path.suffix.lower() == ".pdf":
                 size *= 2  # 144 dpi
             if options:
-                dimensions = options.dimensions(size.width(), size.height())
-                _check_size(*dimensions)
+                dimensions = options.render_dimensions(size.width(), size.height())
                 size = QSize(*dimensions)
             reader.setScaledSize(size)
     image = reader.read()
     if image.isNull():
         raise ValueError(reader.errorString() or "Cannot decode this image")
     return image
+
+
+def source_dimensions(source: Source) -> tuple[int, int]:
+    """Dimensions before resizing, including orientation and 144 dpi PDF rendering."""
+    path, page = source.path, source.page
+    ext = path.suffix.lower()[1:]
+    if pdfium and ext == "pdf":
+        with _PDF_LOCK, pdfium.PdfDocument(path) as document, closing(document[page]) as sheet:
+            w, h = sheet.get_size()
+            return math.ceil(w * 2), math.ceil(h * 2)
+    if ext in BASE_EXTENSIONS:
+        with Image.open(path, formats=PIL_READERS) as image:
+            image.seek(page)
+            if image.getexif().get(274) in (5, 6, 7, 8):
+                return image.height, image.width
+            return image.size
+    reader = QImageReader(str(path))
+    if page and not reader.jumpToImage(page):
+        raise ValueError(f"Unable to read page {page + 1}")
+    size = reader.size()
+    if size.isEmpty():
+        size = _qt_read(path, page).size()
+    elif reader.transformation().value & 4:  # Qt's Rotate90 flag, including mirrored variants.
+        size.transpose()
+    if ext == "pdf":
+        size *= 2
+    return size.width(), size.height()
 
 
 def preview(path: Path, page: int, bound: int) -> QImage:
@@ -289,10 +328,16 @@ def _prepare(image: Image.Image, opts: Options, rendered: bool = False) -> Image
         image = image.convert("I").point(lambda x: x * (1 / 257)).convert("L")
     alpha = image.has_transparency_data
     image = image.convert("RGBA" if alpha else "RGB")
-    if not rendered:
+    if not rendered or opts.resize in {"Pad", "Crop"}:
         size = opts.dimensions(*image.size)
         _check_size(*size)
-        if image.size != size:
+        if opts.resize == "Crop":
+            image = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
+        elif opts.resize == "Pad":
+            image = ImageOps.pad(image.convert("RGBA"), size, method=Image.Resampling.LANCZOS,
+                                 color=(0, 0, 0, 0))
+            alpha = True
+        elif image.size != size:
             image = image.resize(size, Image.Resampling.LANCZOS)
     if alpha and opts.format in OPAQUE:
         back = Image.new("RGB", image.size, opts.background)

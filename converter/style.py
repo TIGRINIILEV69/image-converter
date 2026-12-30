@@ -31,6 +31,8 @@ ICONS = {
     "help": '<circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.2 2.4Q12 12 12 13.5m0 3v.2"/>',
     "preset": '<path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/>',
     "settings": '<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7L11 5M14 11a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l2-2"/>',
+    "unlink": '<path d="M9 15l6-6M6 3v3H3m15 15v-3h3M8 10l-4 4a5 5 0 0 0 7 7l3-3M16 14l4-4a5 5 0 0 0-7-7l-3 3"/>',
     "resize": '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5M4 4l5 5m6 6 5 5"/>',
     "advanced": '<path d="m9 3-.8 2.1-2 .9-2.1-.6L2 9l1.8 1.6v2.8L2 15l2.1 3.6 2.1-.6 2 .9L9 21h6l.8-2.1 2-.9 2.1.6L22 15l-1.8-1.6v-2.8L22 9l-2.1-3.6-2.1.6-2-.9L15 3Z"/><circle cx="12" cy="12" r="3"/>',
     "convert": '<path d="M3 8h17l-4-4M21 16H4l4 4"/>',
@@ -167,6 +169,8 @@ def theme(dark):
         QPushButton#section {text-align:left; font-size:15px; color:%(text)s; padding:0; font-weight:600;}
         QPushButton#section:hover, QPushButton#link {color:%(accent)s;}
         QPushButton#link:hover {color:%(hot)s; text-decoration: underline;}
+        QPushButton#presetSize {padding:2px; font-size:13px;}
+        QPushButton#presetSize:checked {background:%(soft)s; border-color:%(accent)s; color:%(accent)s;}
         QPushButton:disabled, QPushButton#primary:disabled {background:%(line)s; color:%(dim)s; border:none;}
         QPushButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus {border:1px solid %(accent)s;}
         QPushButton::menu-indicator {image:none;}

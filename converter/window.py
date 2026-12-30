@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 from .engine import Names, input_formats, output_formats
 from .gallery import Comparison, DropArea, Gallery, GalleryModel, readable_size
 from .jobs import Job, batch_convert, save_batch, scan
+from .resize import ResizeDialog
 from .settings import Settings
 from .style import ASSETS, C, Button, icon, label, row, rule, stack, theme
 
@@ -53,6 +54,7 @@ class Window(QMainWindow):
         self.gallery.save.connect(lambda idx: self.save("single", idx))
         self.gallery.inspect.connect(self.inspect)
         self.settings = Settings(self.store)
+        self.settings.resize_button.clicked.connect(self.edit_resize)
         self.drop = DropArea(self.pick_files, self.pick_folder, self.help)
         self.pages = QStackedWidget()
         self.pages.addWidget(self.drop)
@@ -314,6 +316,15 @@ class Window(QMainWindow):
             dialog.exec()
             dialog.deleteLater()
 
+    def edit_resize(self):
+        dialog = ResizeDialog(self.settings.options(), self.model, self.gallery.currentIndex().row(), self)
+        if dialog.exec():
+            self.settings.set_resize(dialog.options())
+            self.store.setValue("options", json.dumps(asdict(self.settings.options())))
+            if dialog.select.currentIndex() >= 0:
+                self.gallery.setCurrentIndex(self.model.index(dialog.select.currentIndex()))
+        dialog.deleteLater()
+
     def start_conversion(self):
         if self.job or not self.model.items:
             return
@@ -475,6 +486,9 @@ class Window(QMainWindow):
             ("Batch conversion", "Drop files or folders, choose a format and click Convert all. "
              "Click a row to compare images. Download all saves a ZIP of successful results. "
              "Save to folder writes separate files. Duplicate names are numbered."),
+            ("Resize", "Choose a preset or enter one side in pixels. Use By percentage to scale each "
+             "image. Exact size lets you fit, crop or stretch. Select a filename to preview another "
+             "image. Apply sets the rule for the entire batch."),
             ("Pages and animations", "PDF and TIFF pages become separate images. GIF, PNG and WebP "
              "can keep animation. Other formats use the first frame."),
             ("Keyboard shortcuts", "Ctrl+O   Add images       Ctrl+Shift+O   Add folder\n"

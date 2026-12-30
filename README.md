@@ -37,6 +37,16 @@ To reopen the app, run just the last line. To update, get the latest source and 
 
 Press **F1** for shortcuts and the formats available on your machine, including JPG, PNG, WebP, HEIC, AVIF and JPEG XL with the standard install. PDF and TIFF pages are queued separately. GIF, PNG and WebP can retain animation. Output uses 8-bit channels and flattens layers. Camera RAW support depends on installed Qt plugins.
 
+## Resize images
+
+Open **Resize** and choose **Half size** to turn a 3840 × 2160 photo into 1920 × 1080. Check **Result**, then click **Apply** and **Convert all**. Use the filename menu to preview another image. The same rule applies to the whole batch.
+
+- **By dimensions** links the two sides. Enter a width or height and the other adjusts automatically. The 4K, Full HD, HD and Small presets fit each photo within the displayed limits.
+- **By percentage** scales both sides from 1% to 500%.
+- **Exact size** gives every image the same dimensions. **Fit** adds padding, **Crop** trims the edges around the center, and **Stretch** can change proportions.
+
+**Reset resize** followed by **Apply** restores original sizes and keeps your other output settings. [See the resize preview](docs/resize.png).
+
 ## Tests
 
 Run `.venv/bin/python -m unittest discover -s tests -v` (Windows: `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`). Tests use temporary images and an offscreen Qt window.
