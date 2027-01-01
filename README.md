@@ -33,7 +33,9 @@ To reopen the app, run just the last line. To update, get the latest source and 
 3. Click **Convert all**. Select a row to compare the result with the original.
 4. Choose **Save to folder**, **Download all (.zip)**, or the save icon on a row.
 
-The app remembers the settings used for your last conversion. **Background** appears for JPG, BMP, PDF and PPM to fill transparent areas. **Remove metadata** leaves details such as the camera model and GPS location out of the converted copy.
+On startup, the app restores the settings from your last conversion. **Reset settings** restores the defaults, including JPG at 90% quality. Start a conversion to remember those settings next time.
+
+**Background** appears for JPG, BMP, PDF and PPM to fill transparent areas. **Remove metadata** leaves details such as the camera model and GPS location out of the converted copy.
 
 **Save before closing.** Results are temporary until exported. Existing files are kept and duplicate names are numbered.
 
@@ -42,3 +44,7 @@ Press **F1** for shortcuts and the formats available on your machine, including 
 ## Tests
 
 Run `.venv/bin/python -m unittest discover -s tests -v` (Windows: `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`). Tests use temporary images and an offscreen Qt window.
+
+## License
+
+Image Converter is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).

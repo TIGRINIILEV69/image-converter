@@ -206,6 +206,7 @@ class SetupTests(TemporaryCase):
         executable = home / ".local/bin/image-converter"
         self.assertIn(sys.executable, executable.read_text())
         self.assertTrue((data / "image-converter/assets/drop.svg").is_file())
+        self.assertEqual((data / "image-converter/LICENSE").read_bytes(), (script.parent / "LICENSE").read_bytes())
         shortcut = data / "applications/image-converter.desktop"
         self.assertEqual(shortcut.read_bytes(), (home / "Desktop/Image Converter.desktop").read_bytes())
         shortcut.write_text("unrelated")

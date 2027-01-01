@@ -39,6 +39,7 @@ def install(desktop_shortcut=False):
 
     target.mkdir(parents=True, exist_ok=True)
     (target / ".installed").touch()
+    shutil.copy2(SOURCE / "LICENSE", target / "LICENSE")
     for folder, pattern in [("converter", "*.py"), ("assets", "*.svg")]:
         (target / folder).mkdir(exist_ok=True)
         for file in (SOURCE / folder).glob(pattern):
